@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Cache Simulator</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background-color: #1e1e1e;
+      color: #eee;
+      padding: 20px;
+    }
+    h1 {
+      color: #00ffcc;
+    }
+    input, textarea, select, button {
+      background: #2b2b2b;
+      color: #fff;
+      border: 1px solid #555;
+      border-radius: 6px;
+      padding: 8px;
+      margin-top: 5px;
+      width: 100%;
+      box-sizing: border-box; /* Include padding in the element's total width and height */
+    }
+    button {
+      background-color: #00ffcc;
+      color: #000;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background-color 0.3s;
+    }
+    button:hover {
+      background-color: #00d4aa;
+    }
+    .container {
+      max-width: 600px;
+      margin: auto;
+    }
+    .output {
+      margin-top: 20px;
+      background-color: #222;
+      padding: 15px;
+      border-radius: 8px;
+      white-space: pre-wrap; 
+    }
+    label {
+      margin-top: 10px;
+      display: block;
+      font-weight: bold;
+    }
+    .error { color: #ff7b7b; }
+    .stat-num { color: #00ffcc; font-weight: 700; }
+    .access-log { margin-top: 12px; font-family: monospace; white-space: pre-wrap; color:#dfeef8; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Cache Simulator</h1>
+
+    <label for="cacheSize">Cache Size (bytes):</label>
+    <input type="number" id="cacheSize" value="1024" min="1" step="1">
+
+    <label for="blockSize">Block Size (bytes):</label>
+    <input type="number" id="blockSize" value="16" min="1" step="1">
+
+    <label for="associativity">Associativity (Ways):</label>
+    <input type="number" id="associativity" value="2" min="1" step="1">
+
+    <label for="policy">Replacement Policy:</label>
+    <select id="policy">
+      <option value="LRU">LRU (Least Recently Used)</option>
+      <option value="FIFO">FIFO (First In, First Out)</option>
+      <option value="RANDOM">RANDOM</option>
+    </select>
+
+    <label for="trace">Trace Data (one address per line):</label>
+    <textarea id="trace" rows="8">0
+16
+32
+0
+48
+16
+64
+32
+0
+1024</textarea>
+
+    <button onclick="runSimulation()">Run Simulation</button>
+
+    <div class="output" id="output">
+      <h3>Simulation Not Run</h3>
+    </div>
+  </div>
+
+  <script>
+    class CacheSimulator {
+      constructor(cacheSizeBytes, blockSize, associativity, replacementPolicy) {
+        this.cacheSize = cacheSizeBytes;
+        this.blockSize = blockSize;
+        this.associativity = associativity;
+        this.replacementPolicy = replacementPolicy;
+
+        const setSize = this.blockSize * this.associativity;
+        this.numSets = Math.floor(this.cacheSize / setSize);
+
+        if (this.numSets === 0) {
+          throw new Error("Invalid configuration: Number of sets is zero. Check size, block size, and associativity.");
+        }
+
+        this.cache = Array.from({ length: this.numSets }, () => []);
+        this.hits = 0;
+        this.misses = 0;
+      }
+
+      access(address) {
+        const blockNumber = Math.floor(address / this.blockSize);
+        const setIndex = blockNumber % this.numSets;
+        const cacheSet = this.cache[setIndex];
+
+        const hitIndex = cacheSet.indexOf(blockNumber);
+        
+        if (hitIndex !== -1) {
+          this.hits++;
+          if (this.replacementPolicy === "LRU") {
+            cacheSet.splice(hitIndex, 1);
+            cacheSet.push(blockNumber);
+          }
+          return "HIT";
+        } else {
+          this.misses++;
+          if (cacheSet.length >= this.associativity) {
+            // evict the oldest (FIFO) or same behavior for LRU when full (we keep FIFO for simplicity)
+            cacheSet.shift();
+          }
+          cacheSet.push(blockNumber);
+          return "MISS";
+        }
+      }
+
+      stats() {
+        const total = this.hits + this.misses;
+        const hitRate = total ? this.hits / total : 0;
+        const missRate = total ? this.misses / total : 0;
+        return { hits: this.hits, misses: this.misses, hitRate, missRate };
+      }
+    }
+
+    function runSimulation() {
+      const outputDiv = document.getElementById('output');
+      outputDiv.innerHTML = '<h3>Running Simulation...</h3>';
+
+      const cacheSize = parseInt(document.getElementById('cacheSize').value, 10);
+      const blockSize = parseInt(document.getElementById('blockSize').value, 10);
+      const associativity = parseInt(document.getElementById('associativity').value, 10);
+      const policy = document.getElementById('policy').value;
+      const traceText = document.getElementById('trace').value;
+
+      if (!Number.isFinite(cacheSize) || cacheSize <= 0 || !Number.isFinite(blockSize) || blockSize <= 0 || !Number.isFinite(associativity) || associativity <= 0) {
+        outputDiv.innerHTML = '<h3 class="error">Error!</h3><p>Cache Size, Block Size, and Associativity must be positive integers.</p>';
+        return;
+      }
+
+      const addresses = traceText
+        .split('\n')
+        .map(line => parseInt(line.trim(), 10))
+        .filter(num => !isNaN(num) && num >= 0); 
+
+      if (addresses.length === 0) {
+        outputDiv.innerHTML = '<h3 class="error">Error!</h3><p>No valid memory addresses found in the trace.</p>';
+        return;
+      }
+
+      let cache;
+      try {
+        cache = new CacheSimulator(cacheSize, blockSize, associativity, policy);
+      } catch (error) {
+        outputDiv.innerHTML = `<h3 class="error">Configuration Error!</h3><p>${error.message}</p>`;
+        return;
+      }
+
+      // Build access log HTML
+      let accessLogHtml = `<h4>Access Log (Sets: ${cache.numSets}, Block Size: ${cache.blockSize})</h4>`;
+      accessLogHtml += '<div class="access-log">';
+      addresses.forEach((addr, index) => {
+        const result = cache.access(addr);
+        accessLogHtml += `Access #${index + 1}: Address ${addr} -> ${result}\n`;
+      });
+      accessLogHtml += '</div>';
+
+      const stats = cache.stats();
+      const resultsHTML = `
+        <h3>Simulation Results</h3>
+        <p><strong>Hits:</strong> <span class="stat-num">${stats.hits}</span></p>
+        <p><strong>Misses:</strong> <span class="stat-num">${stats.misses}</span></p>
+        <p><strong>Total Accesses:</strong> <span class="stat-num">${stats.hits + stats.misses}</span></p>
+        <p><strong>Hit Rate:</strong> <span style="color:#00ffcc;">${(stats.hitRate * 100).toFixed(2)}%</span></p>
+        <p><strong>Miss Rate:</strong> <span style="color:#ff6666;">${(stats.missRate * 100).toFixed(2)}%</span></p>
+        <hr>
+        ${accessLogHtml}
+      `;
+
+      outputDiv.innerHTML = resultsHTML;
+    }
+  </script>
+</body>
+</html>
